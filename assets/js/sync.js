@@ -199,7 +199,7 @@
    * @param {number} baseRev 本地已知的服务器版本号
    * @param {boolean} isDelete
    */
-  function enqueue(entity, id, data, baseRev, isDelete) {
+  function enqueue(entity, id, data, baseRev, isDelete, force) {
     var q = loadQueue();
     // 同一记录合并：只保留最后一次改动，baseRev 取最早的那个（用于正确检测冲突）
     var existing = null;
@@ -209,7 +209,9 @@
         break;
       }
     }
-    var base = existing ? existing.baseRev : Number(baseRev || 0);
+    // 默认沿用最早一次改动的基线（这样连续编辑能正确检测冲突）；
+    // 冲突解决后需要以服务器最新 rev 重新提交，此时传 force=true 覆盖基线
+    var base = existing && !force ? existing.baseRev : Number(baseRev || 0);
     q = q.filter(function (m) {
       return !(m.entity === entity && m.id === id);
     });
@@ -471,7 +473,7 @@
       if (local) {
         local._rev = item.serverRev;
         FX.store.applyRemote(entity, id, local, item.serverRev, false);
-        enqueue(entity, id, local, item.serverRev, false);
+        enqueue(entity, id, local, item.serverRev, false, true);
       }
     }
     refreshState();
