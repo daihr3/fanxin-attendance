@@ -69,12 +69,14 @@
       var prev = snap ? snap[key] : null;
       if (prev && prev.json === cur.json) return;
       var parts = key.split('|');
+      if (window.FX_DEBUG_SYNC) console.log('[sync] enqueue', parts[0], parts[1], 'baseRev', prev ? prev.rev : 0);
       FX.sync.enqueue(parts[0], parts[1], JSON.parse(cur.json), prev ? prev.rev : 0, false);
     });
     if (snap) {
       Object.keys(snap).forEach(function (key) {
         if (next[key]) return;
         var parts = key.split('|');
+        if (window.FX_DEBUG_SYNC) console.log('[sync] enqueue-delete', parts[0], parts[1], 'baseRev', snap[key].rev);
         FX.sync.enqueue(parts[0], parts[1], null, snap[key].rev, true);
       });
     }
@@ -1589,9 +1591,10 @@
           if (deleted) {
             if (idx > -1) arr.splice(idx, 1);
           } else if (idx > -1) {
-            arr[idx] = Object.assign({}, data, { _rev: rev });
+            // 服务端记录的 id 是行主键，不在 data 里，必须显式补回
+            arr[idx] = Object.assign({}, data, { id: id, _rev: rev });
           } else {
-            arr.push(Object.assign({}, data, { _rev: rev }));
+            arr.push(Object.assign({}, data, { id: id, _rev: rev }));
           }
         }
       } finally {
