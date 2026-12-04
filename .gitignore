@@ -1,0 +1,16 @@
+# 依赖与构建产物（本项目零依赖，仅作防御）
+node_modules/
+dist/
+build/
+
+# 本地工具与运行时数据
+.workbuddy/
+.qa-shots/
+*.log
+
+# 编辑器 / 系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
