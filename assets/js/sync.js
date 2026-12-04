@@ -251,6 +251,19 @@
     if (!q.length) return Promise.resolve();
     if (!getToken()) return Promise.resolve();
 
+    // 已进入冲突列表的记录暂停重推，等用户决定后再处理
+    var held = {};
+    conflicts().forEach(function (c) {
+      held[c.entity + '|' + c.id] = true;
+    });
+    q = q.filter(function (m) {
+      return !held[m.entity + '|' + m.id];
+    });
+    if (!q.length) {
+      refreshState();
+      return Promise.resolve();
+    }
+
     pushing = true;
     state.syncing = true;
     var batch = q.slice(0, 50);
@@ -412,6 +425,9 @@
   function registerConflict(c) {
     var list = readJSON(CONFLICT_KEY, []);
     var key = c.entity + '|' + c.id;
+    var known = list.filter(function (x) {
+      return x.entity + '|' + x.id === key;
+    })[0];
     list = list.filter(function (x) {
       return x.entity + '|' + x.id !== key;
     });
@@ -428,6 +444,8 @@
     });
     writeJSON(CONFLICT_KEY, list);
     refreshState();
+    // 已知同一版本的冲突不重复提示
+    if (known && known.serverRev === c.serverRev) return;
     emit('conflict', c);
     if (FX.syncUI) FX.syncUI.open();
   }

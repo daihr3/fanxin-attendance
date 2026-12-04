@@ -66,9 +66,13 @@
     return label + ' · ' + name + (date ? ' · ' + date : '');
   }
 
+  var opened = false;
+
   function openConflictModal() {
     var list = FX.sync.conflicts();
     if (!list.length) return;
+    if (opened || document.querySelector('.modal-overlay')) return; // 不叠弹窗
+    opened = true;
 
     var blocks = list
       .map(function (c, i) {
@@ -105,6 +109,7 @@
         '<div style="margin-top:14px">' + blocks + '</div>',
       footer: '<button type="button" class="btn btn-ghost" data-modal-close>稍后处理</button>',
       onClose: function () {
+        opened = false;
         renderBadge();
       },
     });
@@ -112,6 +117,7 @@
     m.el.querySelectorAll('[data-pick]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var c = list[Number(btn.dataset.i)];
+        opened = false;
         FX.sync.resolveConflict(c.entity, c.id, btn.dataset.pick);
         U.toast(btn.dataset.pick === 'local' ? '已保留你的改动并重新提交' : '已采用服务器版本', 'success');
         m.close();
