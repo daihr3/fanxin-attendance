@@ -1579,6 +1579,8 @@
     applyRemote: function (entity, id, data, rev, deleted) {
       suppress = true;
       try {
+        // 注意：persist() 必须在 suppress 生效期间调用，
+        // 否则会把「服务端下发」误判成本地改动并回推，引发大面积伪冲突
         if (entity === 'settings') {
           if (deleted) db.settings = defaultSettings();
           else db.settings = Object.assign({}, data, { _rev: rev });
@@ -1597,10 +1599,10 @@
             arr.push(Object.assign({}, data, { id: id, _rev: rev }));
           }
         }
+        persist();
       } finally {
         suppress = false;
       }
-      persist();
     },
     settings: function () {
       return db.settings;
