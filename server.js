@@ -24,6 +24,15 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const pathname = decodeURIComponent(url.parse(req.url).pathname);
+
+  // 本地静态服务器没有 Functions，/api 必须明确 404，
+  // 否则 SPA 回退会把 index.html 当成接口响应，导致前端误判为「远程同步模式」
+  if (pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, code: 'NO_FUNCTIONS', message: '本地静态服务器无 /api，请使用 wrangler pages dev' }));
+    return;
+  }
+
   let filePath = path.join(ROOT, pathname === '/' ? 'index.html' : pathname);
 
   // 防目录穿越

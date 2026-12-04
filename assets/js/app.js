@@ -296,7 +296,15 @@
     if (location.protocol === 'file:') return Promise.resolve('local');
     return fetch('/api/health', { cache: 'no-store' })
       .then(function (r) {
-        return r.ok;
+        if (!r.ok) return false;
+        // 有些静态托管会把未知路径回退成 index.html，必须校验响应确实是我们的 JSON
+        return r.text().then(function (t) {
+          try {
+            return JSON.parse(t).ok === true;
+          } catch (e) {
+            return false;
+          }
+        });
       })
       .catch(function () {
         return false;
