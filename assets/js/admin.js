@@ -1295,4 +1295,179 @@
       });
     },
   };
+
+  /* ================================================================== *
+   * 6. 账号设置（管理员本人）
+   * ================================================================== */
+
+  V.aAccount = {
+    title: '账号设置',
+
+    load: function (ctx) {
+      return Promise.all([FX.api.settings.get(), FX.api.data.info()]).then(function (res) {
+        var info = res[1];
+        return { s: res[0], info: info, session: FX.store.sessionInfo() };
+      });
+    },
+
+    html: function (d, ctx) {
+      var u = ctx.user;
+      var exp = d.session && d.session.exp ? new Date(d.session.exp) : null;
+      var expTxt = exp
+        ? U.dateStr(exp) + ' ' + U.pad(exp.getHours()) + ':' + U.pad(exp.getMinutes())
+        : '—';
+      var created = (u.createdAt || '').slice(0, 10) || '—';
+      var ua = navigator.userAgent;
+      var browser = /Edg\//.test(ua)
+        ? 'Microsoft Edge'
+        : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+        ? 'Safari'
+        : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : '未知浏览器';
+      var isMobile = /Mobile|Android|iPhone/.test(ua);
+
+      return (
+        '<div class="page-head"><div><h1>账号设置</h1>' +
+        '<p class="sub">维护本人资料与登录密码，查看当前登录状态</p></div>' +
+        '<div class="head-actions">' +
+        '<button class="btn btn-ghost" data-act="logout">' + U.icon('logout', 15) + '退出登录</button>' +
+        '</div></div>' +
+
+        '<div class="grid grid-3" style="align-items:start">' +
+
+        /* 左：账号信息 */
+        '<div class="card" style="text-align:center">' +
+        '<div class="avatar lg" style="margin:6px auto 12px">' + U.esc((u.name || '?').slice(0, 1)) + '</div>' +
+        '<h2 style="font-size:18px">' + U.esc(u.name) + '</h2>' +
+        '<p class="tiny muted" style="margin-top:2px">' + U.esc(u.position || '管理员') + ' · ' + U.esc(u.department || '-') + '</p>' +
+        '<div style="margin:12px 0"><span class="badge badge-role">' + U.icon('shield', 12) + ' 系统管理员</span></div>' +
+        '<div class="divider"></div>' +
+        '<div class="stat-line"><span>登录账号</span><b>' + U.esc(u.username) + '</b></div>' +
+        '<div class="stat-line"><span>手机号</span><b>' + U.esc(u.phone || '未填写') + '</b></div>' +
+        '<div class="stat-line"><span>邮箱</span><b>' + U.esc(u.email || '未填写') + '</b></div>' +
+        '<div class="stat-line"><span>建档时间</span><b>' + created + '</b></div>' +
+        '<div class="stat-line"><span>登录有效期至</span><b>' + expTxt + '</b></div>' +
+        '<div class="divider"></div>' +
+        '<div class="row between"><span class="tiny muted">系统账号</span><b>' + d.info.users + ' 个</b></div>' +
+        '<div class="row between" style="margin-top:6px"><span class="tiny muted">考勤记录</span><b>' + d.info.attendance + ' 条</b></div>' +
+        '</div>' +
+
+        /* 右：资料 / 密码 / 会话 */
+        '<div class="stack span-2">' +
+
+        '<div class="card">' +
+        '<div class="card-head"><h2>' + U.icon('user', 16) + '基本资料</h2>' +
+        '<span class="hint">姓名会显示在操作记录中</span></div>' +
+        '<form id="accProfile">' +
+        '<div class="form-grid">' +
+        '<label class="field"><span class="field-label">姓名</span>' +
+        '<input class="input" name="name" value="' + U.esc(u.name) + '" /></label>' +
+        '<label class="field"><span class="field-label">岗位</span>' +
+        '<input class="input" name="position" value="' + U.esc(u.position || '') + '" /></label>' +
+        '<label class="field"><span class="field-label">手机号</span>' +
+        '<input class="input" name="phone" value="' + U.esc(u.phone || '') + '" placeholder="用于找回密码" /></label>' +
+        '<label class="field"><span class="field-label">邮箱</span>' +
+        '<input class="input" name="email" value="' + U.esc(u.email || '') + '" /></label>' +
+        '<label class="field"><span class="field-label">所属部门</span>' +
+        '<input class="input" value="' + U.esc(u.department || '') + '" disabled />' +
+        '<span class="field-hint">部门与角色由超级管理员维护</span></label>' +
+        '<label class="field"><span class="field-label">登录账号</span>' +
+        '<input class="input" value="' + U.esc(u.username) + '" disabled />' +
+        '<span class="field-hint">账号创建后不可修改</span></label>' +
+        '</div>' +
+        '<div class="row" style="margin-top:14px;justify-content:flex-end">' +
+        '<button class="btn" type="submit">保存资料</button></div>' +
+        '</form></div>' +
+
+        '<div class="card">' +
+        '<div class="card-head"><h2>' + U.icon('lock', 16) + '修改密码</h2>' +
+        '<span class="hint">修改后下次登录生效</span></div>' +
+        '<form id="accPwd">' +
+        '<div class="form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
+        '<label class="field"><span class="field-label">当前密码</span>' +
+        '<input class="input" type="password" name="oldPwd" autocomplete="current-password" placeholder="请输入当前密码" /></label>' +
+        '<label class="field"><span class="field-label">新密码</span>' +
+        '<input class="input" type="password" name="newPwd" autocomplete="new-password" placeholder="至少 6 位" /></label>' +
+        '<label class="field"><span class="field-label">确认新密码</span>' +
+        '<input class="input" type="password" name="newPwd2" autocomplete="new-password" placeholder="再次输入新密码" /></label>' +
+        '</div>' +
+        '<div class="notice" style="margin-top:12px">' + U.icon('shield', 16) +
+        '<div>建议使用字母 + 数字组合并定期更换；多人共用设备时请在使用完毕后退出登录。</div></div>' +
+        '<div class="row" style="margin-top:14px;justify-content:flex-end">' +
+        '<button class="btn btn-ghost" type="submit">更新密码</button></div>' +
+        '</form></div>' +
+
+        '<div class="card">' +
+        '<div class="card-head"><h2>' + U.icon('shield', 16) + '登录状态</h2></div>' +
+        '<div class="stat-line"><span>当前设备</span><b>' + browser + (isMobile ? ' · 移动端' : ' · 桌面端') + '</b></div>' +
+        '<div class="stat-line"><span>会话凭证</span><b>Token（7 天有效）</b></div>' +
+        '<div class="stat-line"><span>有效期至</span><b>' + expTxt + '</b></div>' +
+        '<div class="stat-line"><span>数据存储</span><b>浏览器本地（' + (d.info.size / 1024).toFixed(1) + ' KB）</b></div>' +
+        '<p class="tiny muted" style="margin-top:10px">如需在其它设备登录，直接使用同一账号即可；退出登录会立即清除本机会话凭证。</p>' +
+        '</div>' +
+
+        '</div></div>'
+      );
+    },
+
+    mount: function (root, d, ctx) {
+      var form = root.querySelector('#accProfile');
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var btn = form.querySelector('button[type=submit]');
+        btn.disabled = true;
+        FX.api.auth
+          .updateProfile({
+            name: form.elements.name.value,
+            position: form.elements.position.value,
+            phone: form.elements.phone.value,
+            email: form.elements.email.value,
+          })
+          .then(function (u) {
+            U.toast('资料已更新', 'success');
+            FX.app.setUser(u);
+            FX.app.refresh();
+          })
+          .catch(function (err) {
+            U.toast(err.message || '保存失败', 'error');
+          })
+          .then(function () {
+            btn.disabled = false;
+          });
+      });
+
+      var pwd = root.querySelector('#accPwd');
+      pwd.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (pwd.elements.newPwd.value !== pwd.elements.newPwd2.value) {
+          U.toast('两次输入的新密码不一致', 'error');
+          return;
+        }
+        var btn = pwd.querySelector('button[type=submit]');
+        btn.disabled = true;
+        FX.api.auth
+          .changePassword(pwd.elements.oldPwd.value, pwd.elements.newPwd.value)
+          .then(function () {
+            U.toast('密码已更新，下次登录请使用新密码', 'success');
+            pwd.reset();
+          })
+          .catch(function (err) {
+            U.toast(err.message || '修改失败', 'error');
+          })
+          .then(function () {
+            btn.disabled = false;
+          });
+      });
+
+      root.querySelector('[data-act="logout"]').addEventListener('click', function () {
+        U.confirm({ title: '退出登录', body: '确定要退出当前账号吗？', okText: '退出' }).then(function (ok) {
+          if (ok) FX.app.logout();
+        });
+      });
+    },
+  };
+
 })();

@@ -24,6 +24,7 @@
       { path: '/a/attendance', label: '考勤管理', icon: 'clipboard', title: '考勤管理' },
       { path: '/a/payroll', label: '工资管理', icon: 'wallet', title: '工资管理' },
       { path: '/a/settings', label: '系统设置', icon: 'settings', title: '系统设置' },
+      { path: '/a/account', label: '账号设置', icon: 'user', title: '账号设置' },
     ],
   };
 
@@ -38,6 +39,7 @@
     '/a/attendance': V.aAttendance,
     '/a/payroll': V.aPayroll,
     '/a/settings': V.aSettings,
+    '/a/account': V.aAccount,
   };
 
   /* ---------------- 应用状态 ---------------- */

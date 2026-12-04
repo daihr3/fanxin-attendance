@@ -76,12 +76,6 @@
       '<div class="row between" style="margin-top:16px;font-size:12.5px">' +
       '<span class="muted">还没有账号？</span>' +
       '<a data-go="register">员工自助注册 →</a>' +
-      '</div>' +
-      '<div class="auth-tip">' +
-      '<b>演示账号</b><br/>' +
-      '管理员：<code>admin</code> / <code>admin123</code><br/>' +
-      '员工：<code>zhangwei</code> / <code>123456</code>（张伟 · 技术部）<br/>' +
-      '员工：<code>wangqiang</code> / <code>123456</code>（王强 · 时薪制）' +
       '</div>'
     );
   }

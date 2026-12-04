@@ -1411,6 +1411,11 @@
     isEffective: isEffective,
     currentUser: currentUser,
     getToken: getToken,
+    /** 当前会话信息（用于「账号设置」展示登录有效期） */
+    sessionInfo: function () {
+      var payload = parseToken(getToken());
+      return payload ? { uid: payload.uid, role: payload.role, exp: payload.exp } : null;
+    },
     clearToken: function () {
       setToken('');
     },
