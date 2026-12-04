@@ -1,6 +1,7 @@
 # 梵欣考勤 · 员工打卡与工资核算系统
 
-> 在线演示：https://daihr3.github.io/fanxin-attendance/
+> 在线演示：https://fanxin-attendance.pages.dev/ （Cloudflare Pages）
+> 备用镜像：https://daihr3.github.io/fanxin-attendance/ （GitHub Pages）
 >
 > 管理员 `admin / admin123` · 员工 `zhangwei / 123456`（首次打开自动生成最近两个月演示数据）
 
