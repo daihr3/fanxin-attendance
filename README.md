@@ -7,7 +7,7 @@
 
 一套可直接运行的考勤 + 薪资系统，包含 **C 端员工打卡前台** 与 **B 端管理员后台**，蓝白商务风格，PC 与移动端自适应，零构建、零依赖。
 
-> 纯前端实现，数据保存在浏览器 `localStorage`，所有读写都封装成异步接口（`FX.api.*`），后续接真实后端只需替换 `assets/js/store.js`，视图层零改动。
+> 两种运行形态：**单机演示**（纯静态，数据在 localStorage）与 **多端同步**（Cloudflare Pages Functions + D1，多设备共享同一份数据，带冲突提示与权限控制）。前端零依赖、零构建，视图层在两种形态下完全一致。
 
 ---
 
@@ -68,6 +68,12 @@ location / {
 工作打卡网/
 ├── index.html                 # 单页入口（登录页 / 后台布局均渲染于此）
 ├── server.js                  # 零依赖静态服务器（可选）
+├── wrangler.toml              # Cloudflare Pages + D1 配置示例
+├── schema.sql                 # D1 表结构（records / changes / sessions / audit）
+├── functions/api/[[path]].js  # 服务端 API：鉴权、增量同步、权限校验
+├── scripts/seed.mjs           # 生成演示数据 SQL（PBKDF2 密码摘要）
+├── docs/SYNC.md               # 多端同步设计说明
+├── CONTRIBUTING.md            # 分支与提交规范
 ├── README.md
 └── assets/
     ├── css/
@@ -217,7 +223,36 @@ api.attendance.checkIn = function () {
 
 ---
 
-## 九、浏览器支持
+## 九、多端数据同步
+
+同一份数据可在多台设备、多个标签页之间共享与同步，服务端使用 Cloudflare Pages Functions + D1。
+
+| 能力 | 实现 |
+| --- | --- |
+| 增量同步 | 变更日志 `changes` + `seq` 游标，只传增量；每 4 秒 / 页面可见 / 网络恢复时自动拉取 |
+| 写操作 | 本地优先：先改本地缓存（界面零等待），由 `persist()` 自动算出差异入队，后台批量推送 |
+| 一致性 | 每条记录带 `rev`，提交携带 `baseRev`；版本不符返回 409，不静默覆盖 |
+| 冲突提示 | 逐字段对比「我的版本 / 服务器版本」，由人选择保留哪一版；未处理冲突常驻提示 |
+| 权限控制 | 服务端强制：员工只能读写自己的考勤与工资，员工档案/工资单/系统设置仅管理员可写 |
+| 离线可用 | 队列持久化，断网可继续操作，联网自动补传；重试 5 次失败才丢弃并提示 |
+| 多标签页 | BroadcastChannel 广播，其它标签页立即同步 |
+| 审计 | 每次写入记录 `audit`（谁 / 何时 / 哪条 / rev 变化） |
+
+详细协议、接口与权限矩阵见 **[docs/SYNC.md](docs/SYNC.md)**。
+
+本地开发（需要 Workers 运行时）：
+
+```bash
+wrangler d1 create fanxin-attendance-db          # 首次
+wrangler d1 execute fanxin-attendance-db --remote --file=schema.sql
+node scripts/seed.mjs seed.sql
+wrangler d1 execute fanxin-attendance-db --remote --file=seed.sql
+wrangler pages dev . --d1 DB=fanxin-attendance-db
+```
+
+> 当站点没有 `/api`（例如纯静态托管）时，前端自动降级为单机演示模式，数据存在 localStorage，功能仍可完整体验。
+
+## 十、浏览器支持
 
 Chrome / Edge / Safari / Firefox 最新两个大版本，含 iOS Safari 与 Android Chrome。
 使用了 `CSS Grid`、`backdrop-filter`、`env(safe-area-inset-*)`（iOS 底部安全区）等现代特性，IE 不支持。

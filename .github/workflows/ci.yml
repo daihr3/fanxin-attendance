@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 语法检查（前端 + 服务端）
+        run: |
+          set -e
+          for f in assets/js/*.js; do node --check "$f"; echo "ok $f"; done
+          for f in functions/api/*.js; do node --check "$f"; echo "ok $f"; done
+
+      - name: 种子脚本可用性
+        run: |
+          set -e
+          node scripts/seed.mjs /tmp/seed.sql
+          test -s /tmp/seed.sql
+          grep -q "INSERT OR REPLACE INTO records" /tmp/seed.sql
+          echo "seed.sql 生成正常"
+
+      - name: 检查关键契约（避免同步字段被误改）
+        run: |
+          set -e
+          grep -q "baseRev" functions/api/\[\[path\]\].js
+          grep -q "optimistic" docs/SYNC.md || grep -q "乐观锁" docs/SYNC.md
+          grep -q "FX.sync.enqueue" assets/js/store.js
+          echo "同步契约检查通过"

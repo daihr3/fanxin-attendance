@@ -31,12 +31,63 @@
     });
   }
 
+  /* ------------------------------------------------------------------ *
+   * 同步模式与「差异入队」
+   *   local  ：纯前端演示（无 /api），写盘即生效，行为与单机版一致
+   *   remote ：本地优先 + 增量同步；每次 persist 自动比较快照，把变化的记录
+   *            放入同步队列，业务代码无需感知同步存在
+   * ------------------------------------------------------------------ */
+  var MODE = 'local';
+  var snap = null;      // 上一次快照：key = "entity|id"
+  var suppress = false; // 应用远端数据时抑制入队
+
+  /** 稳定序列化：剔除本地专用字段，避免 rev 变化触发误同步 */
+  function stableJson(o) {
+    return JSON.stringify(o, function (k, v) {
+      return k === '_rev' || k === '_dirty' || k === '_conflict' ? undefined : v;
+    });
+  }
+
+  function takeSnapshot() {
+    var out = {};
+    if (!db) return out;
+    ['users', 'attendance', 'payrolls'].forEach(function (k) {
+      (db[k] || []).forEach(function (o) {
+        if (!o || !o.id) return;
+        out[k + '|' + o.id] = { rev: o._rev || 0, json: stableJson(o) };
+      });
+    });
+    if (db.settings) out['settings|default'] = { rev: db.settings._rev || 0, json: stableJson(db.settings) };
+    return out;
+  }
+
+  function queueDiff() {
+    if (MODE !== 'remote' || suppress || !FX.sync) return;
+    var next = takeSnapshot();
+    Object.keys(next).forEach(function (key) {
+      var cur = next[key];
+      var prev = snap ? snap[key] : null;
+      if (prev && prev.json === cur.json) return;
+      var parts = key.split('|');
+      FX.sync.enqueue(parts[0], parts[1], JSON.parse(cur.json), prev ? prev.rev : 0, false);
+    });
+    if (snap) {
+      Object.keys(snap).forEach(function (key) {
+        if (next[key]) return;
+        var parts = key.split('|');
+        FX.sync.enqueue(parts[0], parts[1], null, snap[key].rev, true);
+      });
+    }
+  }
+
   function persist() {
     try {
       localStorage.setItem(DB_KEY, JSON.stringify(db));
     } catch (e) {
       U.toast('本地存储写入失败，可能空间不足', 'error');
     }
+    if (!suppress) queueDiff();
+    snap = takeSnapshot();
   }
 
   function fail(code, msg) {
@@ -403,13 +454,35 @@
         var parsed = JSON.parse(raw);
         if (parsed && parsed.version === DB_VERSION && parsed.users && parsed.settings) {
           db = parsed;
+          snap = takeSnapshot();
           return;
         }
       } catch (e) {
         /* 数据损坏则重建 */
       }
     }
+    // 空缓存：远程模式下等服务端下发；本地模式由 ensureDemo() 播种演示数据
+    db = {
+      version: DB_VERSION,
+      users: [],
+      attendance: [],
+      payrolls: [],
+      settings: defaultSettings(),
+      meta: { createdAt: new Date().toISOString() },
+    };
+    snap = takeSnapshot();
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify(db));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  /** 本地演示模式下播种演示数据（远程模式不调用，避免与服务器数据打架） */
+  function ensureDemo() {
+    if (db.users.length) return;
     seed();
+    snap = takeSnapshot();
   }
 
   /* ================================================================== *
@@ -461,6 +534,15 @@
   }
 
   function currentUser() {
+    if (MODE === 'remote') {
+      if (!FX.sync || !FX.sync.getToken || !FX.sync.getToken()) return null;
+      var cached = FX.sync.cachedUser();
+      if (!cached) return null;
+      var local = db.users.filter(function (u) {
+        return u.id === cached.id;
+      })[0];
+      return local || cached;
+    }
     var payload = parseToken(getToken());
     if (!payload) return null;
     var user = db.users.filter(function (u) {
@@ -493,9 +575,26 @@
 
   /* ---------------- 7.1 鉴权 ---------------- */
 
+  /** 登录成功：写入 Token 与本地用户缓存，不把服务端数据再推回去 */
+  function applySession(res) {
+    FX.sync.setToken(res.token);
+    FX.sync.setCachedUser(res.user);
+    suppress = true;
+    var idx = -1;
+    for (var i = 0; i < db.users.length; i++) {
+      if (db.users[i].id === res.user.id) idx = i;
+    }
+    if (idx > -1) Object.assign(db.users[idx], res.user);
+    else db.users.push(res.user);
+    persist();
+    suppress = false;
+    return res;
+  }
+
   api.auth = {
     /** 登录 */
     login: function (payload) {
+      if (MODE === 'remote') return FX.remote.login(payload).then(applySession);
       return delay().then(function () {
         var u = db.users.filter(function (x) {
           return x.username.toLowerCase() === String(payload.username || '').trim().toLowerCase();
@@ -517,6 +616,7 @@
 
     /** 员工自助注册 */
     register: function (payload) {
+      if (MODE === 'remote') return FX.remote.register(payload).then(applySession);
       return delay().then(function () {
         var username = String(payload.username || '').trim();
         if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) throw fail('BAD_USERNAME', '账号需为 3-20 位字母、数字或下划线');
@@ -554,12 +654,33 @@
 
     /** 当前登录用户 */
     me: function () {
+      if (MODE === 'remote')
+        return FX.remote.me().then(function (r) {
+          FX.sync.setCachedUser(r.user);
+          return r.user;
+        });
       return delay(60).then(function () {
         return publicUser(requireUser());
       });
     },
 
     logout: function () {
+      if (MODE === 'remote') {
+        return FX.remote
+          .logout()
+          .catch(function () {})
+          .then(function () {
+            FX.sync.reset();
+            suppress = true;
+            db.users = [];
+            db.attendance = [];
+            db.payrolls = [];
+            db.settings = defaultSettings();
+            persist();
+            suppress = false;
+            return true;
+          });
+      }
       setToken('');
       return delay(60).then(function () {
         return true;
@@ -568,6 +689,10 @@
 
     /** 找回密码：账号 + 手机号校验 */
     resetPassword: function (payload) {
+      if (MODE === 'remote')
+        return FX.remote.resetPassword(payload).then(function () {
+          return true;
+        });
       return delay().then(function () {
         var u = db.users.filter(function (x) {
           return x.username.toLowerCase() === String(payload.username || '').trim().toLowerCase();
@@ -585,6 +710,10 @@
 
     /** 修改密码 */
     changePassword: function (oldPwd, newPwd) {
+      if (MODE === 'remote')
+        return FX.remote.changePassword(oldPwd, newPwd).then(function () {
+          return true;
+        });
       return delay().then(function () {
         var u = requireUser();
         if (u.password !== U.hash(oldPwd)) throw fail('BAD_PASSWORD', '原密码不正确');
@@ -597,6 +726,18 @@
 
     /** 修改个人资料 */
     updateProfile: function (patch) {
+      if (MODE === 'remote')
+        return FX.remote.updateProfile(patch).then(function (r) {
+          FX.sync.setCachedUser(r.user);
+          suppress = true;
+          var u = db.users.filter(function (x) {
+            return x.id === r.user.id;
+          })[0];
+          if (u) Object.assign(u, r.user);
+          persist();
+          suppress = false;
+          return r.user;
+        });
       return delay().then(function () {
         var u = requireUser();
         ['name', 'phone', 'email', 'position'].forEach(function (k) {
@@ -1378,6 +1519,9 @@
       });
     },
     reset: function () {
+      if (MODE === 'remote') {
+        return Promise.reject(fail('FORBIDDEN', '远程同步模式下不支持本地重置，请通过服务端管理接口处理'));
+      }
       return delay(120).then(function () {
         requireUser('admin');
         seed();
@@ -1403,6 +1547,58 @@
 
   FX.store = {
     init: init,
+    ensureDemo: ensureDemo,
+    mode: function () {
+      return MODE;
+    },
+    setMode: function (m) {
+      MODE = m === 'remote' ? 'remote' : 'local';
+      snap = takeSnapshot();
+    },
+    /** 本地缓存直接落盘（服务端确认 rev 后调用，不产生同步任务） */
+    persistLocal: function () {
+      try {
+        localStorage.setItem(DB_KEY, JSON.stringify(db));
+      } catch (e) {
+        /* ignore */
+      }
+      snap = takeSnapshot();
+    },
+    /** 按实体+id 查本地记录，供同步引擎做冲突比对 */
+    findById: function (entity, id) {
+      if (entity === 'settings') return db.settings || null;
+      var arr =
+        entity === 'users' ? db.users : entity === 'attendance' ? db.attendance : entity === 'payrolls' ? db.payrolls : null;
+      if (!arr) return null;
+      for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+      return null;
+    },
+    /** 应用服务端下发的变更（不触发回传） */
+    applyRemote: function (entity, id, data, rev, deleted) {
+      suppress = true;
+      try {
+        if (entity === 'settings') {
+          if (deleted) db.settings = defaultSettings();
+          else db.settings = Object.assign({}, data, { _rev: rev });
+        } else {
+          var arr =
+            entity === 'users' ? db.users : entity === 'attendance' ? db.attendance : entity === 'payrolls' ? db.payrolls : null;
+          if (!arr) return;
+          var idx = -1;
+          for (var i = 0; i < arr.length; i++) if (arr[i].id === id) idx = i;
+          if (deleted) {
+            if (idx > -1) arr.splice(idx, 1);
+          } else if (idx > -1) {
+            arr[idx] = Object.assign({}, data, { _rev: rev });
+          } else {
+            arr.push(Object.assign({}, data, { _rev: rev }));
+          }
+        }
+      } finally {
+        suppress = false;
+      }
+      persist();
+    },
     settings: function () {
       return db.settings;
     },

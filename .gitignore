@@ -14,3 +14,9 @@ build/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 生成的演示数据 SQL（含密码摘要，禁止入库/上站）
+seed.sql
+
+# wrangler 本地状态
+.wrangler/

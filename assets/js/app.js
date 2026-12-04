@@ -104,6 +104,7 @@
       '<div class="brand-text"><b>梵欣考勤</b><span>' + (user.role === 'admin' ? '管理后台' : '员工工作台') + '</span></div></div>' +
       '<nav class="sidebar-nav">' + items + '</nav>' +
       '<div class="sidebar-foot">' +
+      '<div class="sync-badge" style="padding:0 8px 8px"></div>' +
       '<div class="side-user">' +
       '<div class="avatar">' + U.esc((user.name || '?').slice(0, 1)) + '</div>' +
       '<div class="meta"><b>' + U.esc(user.name) + '</b><span>' +
@@ -116,6 +117,7 @@
       '<div class="brand"><div class="brand-mark" style="width:30px;height:30px;border-radius:9px;font-size:13px">梵</div>' +
       '<div class="brand-text"><b style="font-size:14px">梵欣考勤</b></div></div>' +
       '<div class="row" style="gap:6px">' +
+      '<div class="sync-badge"></div>' +
       '<button class="icon-btn" data-act="logout" title="退出登录" aria-label="退出登录">' + U.icon('logout', 18) + '</button>' +
       '</div>' +
       '</header>' +
@@ -161,6 +163,7 @@
     if (!shell) {
       appRoot.innerHTML = layoutHtml(App.user, route.path);
       bindShell(appRoot);
+      if (App.renderSyncBadge) App.renderSyncBadge();
     } else {
       appRoot.querySelectorAll('.nav-item').forEach(function (a) {
         a.classList.toggle('active', a.getAttribute('href') === '#' + route.path);
@@ -262,6 +265,7 @@
   App.enter = function (user) {
     App.user = user;
     App.refreshSettings();
+    if (App.mode === 'remote') FX.sync.start();
     var target = homeOf(user);
     // 布局壳层需要重建（登录页与后台布局结构不同）
     document.getElementById('app').innerHTML = '';
@@ -283,25 +287,58 @@
 
   /* ---------------- 启动 ---------------- */
 
+  App.renderSyncBadge = function () {
+    if (FX.syncBadge) FX.syncBadge.render();
+  };
+
+  /** 探测是否部署在带 Functions 的环境：有 /api/health 就是远程同步模式 */
+  function detectMode() {
+    if (location.protocol === 'file:') return Promise.resolve('local');
+    return fetch('/api/health', { cache: 'no-store' })
+      .then(function (r) {
+        return r.ok;
+      })
+      .catch(function () {
+        return false;
+      })
+      .then(function (ok) {
+        return ok ? 'remote' : 'local';
+      });
+  }
+
   function boot() {
     FX.store.init();
-    App.settings = JSON.parse(JSON.stringify(FX.store.settings()));
 
-    var user = FX.store.currentUser();
-    if (user) {
-      App.user = user;
-      if (!location.hash || location.hash === '#/login') {
-        location.replace(homeOf(user));
+    detectMode().then(function (mode) {
+      App.mode = mode;
+      FX.store.setMode(mode);
+      if (mode === 'local') FX.store.ensureDemo();
+      App.settings = JSON.parse(JSON.stringify(FX.store.settings()));
+
+      var user = FX.store.currentUser();
+      if (user) {
+        App.user = user;
+        if (!location.hash || location.hash === '#/login') {
+          location.replace(homeOf(user));
+        }
+      } else if (!location.hash) {
+        location.replace('#/login');
       }
-    } else if (!location.hash) {
-      location.replace('#/login');
-    }
 
-    window.addEventListener('hashchange', function () {
-      App.render();
+      window.addEventListener('hashchange', function () {
+        App.render();
+      });
+
+      // 远程模式：先拉一次增量，再渲染，避免首屏空白
+      if (mode === 'remote' && user) {
+        FX.sync.start().then(function () {
+          App.settings = JSON.parse(JSON.stringify(FX.store.settings()));
+          App.render();
+        });
+      } else {
+        App.render();
+      }
     });
-
-    App.render();
   }
 
   if (document.readyState === 'loading') {

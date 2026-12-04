@@ -1,0 +1,15 @@
+# Cloudflare Pages + D1 配置示例
+# database_id 已填为实际创建的值；换环境时替换为你自己的即可
+name = "fanxin-attendance"
+pages_build_output_dir = "."
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fanxin-attendance-db"
+database_id = "305947f8-9a38-4ab3-920a-720b7bf90293"
+
+# 说明：
+# - Pages Functions 会自动识别仓库根目录的 functions/ 目录
+# - 静态站点无需构建，pages_build_output_dir 指向仓库根目录
+# - D1 绑定名必须是 DB，函数里通过 env.DB 访问
